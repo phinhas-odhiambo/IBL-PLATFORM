@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "IBL Platform",
+    "slug": "ibl-platform-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": false,
+    "scheme": "iblplatform",
+    "android": {
+      "package": "com.iblplatform.mobile",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-location",
+      "@react-native-community/datetimepicker"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "04f989e9-46eb-4161-a5a5-63adc0bea75e"
+      }
+    },
+    "owner": "kimuyujecinta"
+  }
+}

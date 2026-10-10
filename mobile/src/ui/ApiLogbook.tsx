@@ -1,0 +1,65 @@
+import React, { useEffect, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ApiError } from '../services/apiClient';
+import { LogbookRequest } from '../services/apiContracts';
+import { ApiRepository } from '../services/apiRepository';
+import { LogbookEntry } from '../domain/types';
+import { RepositoryState } from '../services/iblRepository';
+import { colors, common, spacing } from './theme';
+
+const today = () => new Date().toISOString().slice(0, 10);
+const errorText = (value: unknown) => value instanceof ApiError && value.fields
+  ? `${value.message} ${Object.entries(value.fields).map(([key, detail]) => `${key}: ${Array.isArray(detail) ? detail.join(', ') : String(detail)}`).join(' ')} `.trim()
+  : value instanceof Error ? value.message : 'Unable to complete the Logbook request.';
+
+export function ApiLogbook({ state, repository }: { state: RepositoryState; repository: ApiRepository }) {
+  const [entries, setEntries] = useState<LogbookEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [editing, setEditing] = useState<LogbookEntry | undefined>();
+  const [compose, setCompose] = useState(false);
+  const load = async (refresh = false) => {
+    refresh ? setRefreshing(true) : setLoading(true);
+    setError('');
+    try { setEntries(await repository.listLogbooks()); }
+    catch (value) { setError(errorText(value)); }
+    finally { setLoading(false); setRefreshing(false); }
+  };
+  useEffect(() => { load(); }, []);
+  if (compose) return <ApiLogbookForm state={state} repository={repository} existing={editing} close={() => { setCompose(false); setEditing(undefined); }} onSaved={entry => { setEntries(current => editing ? current.map(item => item.id === entry.id ? entry : item) : [entry, ...current]); setCompose(false); setEditing(undefined); }} />;
+  if (loading && !entries.length) return <View style={styles.center}><Text style={common.muted}>Loading logbook...</Text></View>;
+  if (error && !entries.length) return <View style={styles.center}><Text style={styles.error}>{error}</Text><Action label="Retry" onPress={() => load()} /></View>;
+  const counts = { draft: entries.filter(item => item.status === 'DRAFT').length, submitted: entries.filter(item => item.status === 'SUBMITTED' || item.status === 'RESUBMITTED').length, review: entries.filter(item => item.status === 'UNDER_REVIEW' || item.status === 'REVISION_REQUIRED').length, approved: entries.filter(item => item.status === 'APPROVED').length };
+  return <ScrollView contentContainerStyle={common.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} />}><View style={styles.header}><View><Text style={common.title}>My logbook</Text><Text style={common.muted}>Capture your learning journey.</Text></View><Action label="＋ New entry" onPress={() => setCompose(true)} /></View><View style={styles.counts}><Count label="Draft" value={counts.draft} /><Count label="Submitted" value={counts.submitted} /><Count label="Review" value={counts.review} /><Count label="Approved" value={counts.approved} /></View>{error && <Text style={styles.error}>{error}</Text>}{entries.length ? entries.map((entry, index) => <View key={entry.id} style={[common.card, styles.entry]}><View style={styles.row}><View style={styles.flex}><Text style={common.label}>Logbook Entry {entries.length - index}</Text><Text style={styles.entryTitle}>{entry.title || entry.tasksPerformed.slice(0, 45)}</Text></View><Text style={styles.badge}>{entry.status.replaceAll('_', ' ')}</Text></View><Text style={[common.muted, { marginTop: 7 }]} numberOfLines={3}>{entry.description || entry.tasksPerformed}</Text><Text style={common.muted}>{entry.hoursWorked || 0} hours</Text>{entry.revisionNotes && <Text style={styles.notice}>Revision notes: {entry.revisionNotes}</Text>}{(entry.status === 'DRAFT' || entry.status === 'REVISION_REQUIRED') && <View style={styles.actions}><Action label="Edit" onPress={() => { setEditing(entry); setCompose(true); }} /><Action label="Submit" onPress={async () => { try { const submitted = await repository.submitLogbook(entry.id); setEntries(current => current.map(item => item.id === submitted.id ? submitted : item)); } catch (value) { setError(errorText(value)); } }} /></View>}</View>) : <View style={styles.empty}><Text style={styles.emptyTitle}>No logbook entries yet</Text><Text style={common.muted}>Create your first entry to start tracking progress.</Text><Action label="＋ New entry" onPress={() => setCompose(true)} /></View>}</ScrollView>;
+}
+
+function ApiLogbookForm({ state, repository, existing, close, onSaved }: { state: RepositoryState; repository: ApiRepository; existing?: LogbookEntry; close: () => void; onSaved: (entry: LogbookEntry) => void }) {
+  const [values, setValues] = useState({ title: existing?.title || '', description: existing?.description || '', tasks: existing?.tasksPerformed || '', skills: existing?.skillsAcquired || '', tools: existing?.toolsUsed || '', challenges: existing?.challenges || '', solutions: existing?.solutions || '', hours: existing?.hoursWorked === undefined ? '' : String(existing.hoursWorked) });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = (key: keyof typeof values, value: string) => setValues(old => ({ ...old, [key]: value }));
+  const submit = async (send: boolean) => {
+    setError('');
+    if (!values.title.trim() || !values.tasks.trim()) return setError('Add a title and tasks performed.');
+    const hours = Number(values.hours);
+    if (values.hours && (!Number.isFinite(hours) || hours < 0 || hours > 24)) return setError('Hours worked must be between 0 and 24.');
+    const payload: LogbookRequest = { entryType: existing?.entryType || 'DAILY', periodStart: existing?.periodStart || today(), periodEnd: existing?.periodEnd || today(), title: values.title.trim(), description: values.description.trim(), tasksPerformed: values.tasks.trim(), skillsAcquired: values.skills.trim(), toolsSoftwareUsed: values.tools.trim(), challenges: values.challenges.trim(), solutions: values.solutions.trim(), hoursWorked: values.hours ? hours : undefined };
+    setBusy(true);
+    try {
+      let saved = existing ? await repository.updateLogbook(existing.id, payload) : await repository.createLogbook(payload);
+      if (send) saved = await repository.submitLogbook(saved.id);
+      onSaved(saved);
+      Alert.alert(send ? 'Entry submitted' : existing ? 'Draft updated' : 'Draft saved', 'The Logbook entry was saved on the server.');
+    } catch (value) { setError(errorText(value)); }
+    finally { setBusy(false); }
+  };
+  return <SafeAreaView style={styles.formScreen}><KeyboardAvoidingView style={styles.formKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView contentContainerStyle={common.content} keyboardShouldPersistTaps="handled"><Pressable onPress={close}><Text style={styles.link}>‹ Cancel</Text></Pressable><Text style={[common.title, { marginTop: spacing.lg }]}>{existing ? 'Edit logbook entry' : 'New logbook entry'}</Text><Text style={common.muted}>Your entry will be saved through the IBL API.</Text><Field label="Title / task" value={values.title} onChangeText={value => set('title', value)} placeholder="e.g. Digitised survey points" /><Field label="Description" value={values.description} onChangeText={value => set('description', value)} multiline placeholder="Describe the learning activity" /><Field label="Tasks performed" value={values.tasks} onChangeText={value => set('tasks', value)} multiline placeholder="What work did you complete?" /><Field label="Skills / knowledge gained" value={values.skills} onChangeText={value => set('skills', value)} multiline placeholder="What did you learn?" /><Field label="Tools / software used" value={values.tools} onChangeText={value => set('tools', value)} placeholder="e.g. QGIS, Excel" /><Field label="Challenges" value={values.challenges} onChangeText={value => set('challenges', value)} multiline placeholder="What was difficult?" /><Field label="Solutions" value={values.solutions} onChangeText={value => set('solutions', value)} multiline placeholder="How did you respond?" /><Field label="Hours worked" value={values.hours} onChangeText={value => set('hours', value)} keyboardType="decimal-pad" placeholder="0–24" />{error && <Text style={styles.error}>{error}</Text>}<Secondary label={busy ? 'Saving…' : 'Save draft'} onPress={() => submit(false)} disabled={busy} /><Primary label={busy ? 'Submitting…' : 'Submit for review'} onPress={() => submit(true)} disabled={busy} /></ScrollView></KeyboardAvoidingView></SafeAreaView>;
+}
+
+function Field({ label, value, onChangeText, placeholder, multiline, keyboardType }: { label: string; value: string; onChangeText: (value: string) => void; placeholder: string; multiline?: boolean; keyboardType?: 'default' | 'decimal-pad' }) { return <View style={styles.field}><Text style={styles.fieldLabel}>{label}</Text><TextInput style={[styles.input, multiline && styles.multiline]} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor="#9CA3AF" multiline={multiline} keyboardType={keyboardType} /></View>; }
+function Count({ label, value }: { label: string; value: number }) { return <View style={styles.count}><Text style={styles.countValue}>{value}</Text><Text style={styles.countLabel}>{label}</Text></View>; }
+function Action({ label, onPress, disabled }: { label: string; onPress: () => void | Promise<void>; disabled?: boolean }) { const [busy, setBusy] = useState(false); const trigger = async () => { if (busy || disabled) return; setBusy(true); try { await onPress(); } finally { setBusy(false); } }; return <Pressable style={[styles.action, (busy || disabled) && styles.disabled]} onPress={trigger} disabled={busy || disabled}><Text style={styles.actionText}>{busy ? 'Submitting...' : label}</Text></Pressable>; }
+function Primary({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) { return <Pressable style={[styles.primary, disabled && styles.disabled]} disabled={disabled} onPress={onPress}><Text style={styles.primaryText}>{label}</Text></Pressable>; }
+function Secondary({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) { return <Pressable style={[styles.secondary, disabled && styles.disabled]} disabled={disabled} onPress={onPress}><Text style={styles.secondaryText}>{label}</Text></Pressable>; }
+const styles = StyleSheet.create({ center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl }, header: { flexDirection: 'column', alignItems: 'stretch', marginBottom: spacing.lg }, action: { borderRadius: 10, backgroundColor: colors.tealSoft, padding: spacing.sm, alignItems: 'center', marginTop: spacing.md }, actionText: { color: colors.teal, fontWeight: '800', fontSize: 12 }, counts: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.md }, count: { width: '23%', backgroundColor: colors.white, borderRadius: 12, borderWidth: 1, borderColor: colors.border, paddingVertical: 10, alignItems: 'center' }, countValue: { color: colors.teal, fontSize: 20, fontWeight: '900' }, countLabel: { color: colors.muted, fontSize: 10, marginTop: 3 }, entry: { marginTop: spacing.md }, row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }, flex: { flex: 1 }, entryTitle: { color: colors.text, fontSize: 16, fontWeight: '800', marginTop: 4 }, badge: { color: colors.teal, fontSize: 10, fontWeight: '900', marginLeft: spacing.sm }, actions: { flexDirection: 'row', gap: spacing.sm }, notice: { color: colors.warning, marginTop: spacing.sm }, empty: { backgroundColor: colors.white, borderRadius: 14, padding: spacing.xl, alignItems: 'center' }, emptyTitle: { color: colors.text, fontSize: 17, fontWeight: '800' }, formScreen: { flex: 1, backgroundColor: colors.bg }, formKeyboard: { flex: 1 }, field: { marginTop: spacing.md }, fieldLabel: { color: colors.text, fontSize: 13, fontWeight: '700', marginBottom: 7 }, input: { minHeight: 48, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 11, paddingHorizontal: 14, color: colors.text, fontSize: 15 }, multiline: { minHeight: 100, paddingTop: 13, textAlignVertical: 'top' }, primary: { minHeight: 50, backgroundColor: colors.teal, borderRadius: 11, alignItems: 'center', justifyContent: 'center', marginTop: spacing.md }, primaryText: { color: colors.white, fontWeight: '800' }, secondary: { minHeight: 50, borderWidth: 1, borderColor: colors.teal, borderRadius: 11, alignItems: 'center', justifyContent: 'center', marginTop: spacing.md }, secondaryText: { color: colors.teal, fontWeight: '800' }, disabled: { opacity: 0.5 }, error: { color: colors.error, backgroundColor: '#FEF2F2', padding: spacing.sm, borderRadius: 9, marginTop: spacing.md }, link: { color: colors.teal, fontWeight: '800' } });

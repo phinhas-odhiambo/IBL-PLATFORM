@@ -1,0 +1,3 @@
+import type { ReactNode } from 'react';
+const glyphs: Record<string, string> = { grid: '▦', applications: '◈', students: '♙', placements: '⌖', attendance: '✓', logbooks: '▤', supervision: '◷', assessments: '◎', documents: '▧', reports: '▥', notifications: '♢', analytics: '◒', settings: '⚙', search: '⌕', menu: '☰', arrow: '→', chevron: '›', trend: '↗', close: '×', logout: '↪', calendar: '□', map: '⌖', check: '✓', warning: '!', filter: '≡' };
+export function Icon({ name, size = 18 }: { name: string; size?: number }): ReactNode { return <span aria-hidden="true" className="icon" style={{ fontSize: size }}>{glyphs[name] || '•'}</span>; }
