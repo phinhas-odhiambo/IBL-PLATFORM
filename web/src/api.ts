@@ -2,8 +2,20 @@ import type { Application, Assessment, Attendance, Document, Faculty360, Logbook
 
 export const apiBaseUrl = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 export class ApiError extends Error { constructor(public status: number, message: string, public fields?: Record<string, unknown>) { super(message); } }
+function validationMessages(fields: Record<string, unknown>) {
+  return Object.entries(fields).flatMap(([field, value]) => {
+    const values = Array.isArray(value) ? value : [value];
+    return values
+      .filter(item => typeof item === 'string' && item.trim())
+      .map(item => `${field}: ${item}`);
+  });
+}
 export function describeApiError(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.fields) {
+      const messages = validationMessages(error.fields);
+      if (messages.length) return messages.join(' ');
+    }
     if (error.status === 401) return 'Your Django API session has expired. Please sign in to the faculty API session again.';
     if (error.status === 403) return /authentication credentials/i.test(error.message) ? 'A valid Django faculty API session is required to load this data.' : 'You do not have permission to access this data.';
     if (error.status === 404 || error.status === 405) return 'This dashboard capability is not currently exposed by the backend.';

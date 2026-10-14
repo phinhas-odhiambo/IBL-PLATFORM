@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { Button } from './components/UI';
 import { Icon } from './components/Icon';
-import { api, ApiError } from './api';
+import { api, ApiError, describeApiError } from './api';
 import {
   AnalyticsPage,
   ApplicationDetailPage,
@@ -46,11 +46,15 @@ const emptyAccount: AccountInput = {
 };
 
 function PasswordInput({
+  id,
+  name,
   label,
   value,
   onChange,
   autoComplete,
 }: {
+  id: string;
+  name: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -63,6 +67,8 @@ function PasswordInput({
       {label}
       <div className="password-input">
         <input
+          id={id}
+          name={name}
           type={visible ? 'text' : 'password'}
           value={value}
           onChange={event => onChange(event.target.value)}
@@ -196,6 +202,8 @@ function Login({
           <label>
             Staff email
             <input
+              id="staff-email"
+              name="email"
               type="email"
               required
               value={email}
@@ -206,6 +214,8 @@ function Login({
           </label>
 
           <PasswordInput
+            id="staff-password"
+            name="password"
             label="Password"
             value={password}
             onChange={setPassword}
@@ -311,9 +321,7 @@ function CreateAccount() {
         value instanceof ApiError &&
         value.fields
       ) {
-        setError(
-          'The account details could not be accepted by the server.',
-        );
+        setError(describeApiError(value));
       } else if (value instanceof Error) {
         setError(value.message);
       } else {
@@ -364,6 +372,8 @@ function CreateAccount() {
           <label>
             Full name
             <input
+              id="faculty-full-name"
+              name="fullName"
               required
               value={input.fullName}
               onChange={event =>
@@ -378,6 +388,8 @@ function CreateAccount() {
           <label>
             Staff email address
             <input
+              id="faculty-email"
+              name="email"
               type="email"
               required
               value={input.email}
@@ -393,6 +405,8 @@ function CreateAccount() {
           <label>
             Phone number
             <input
+              id="faculty-phone"
+              name="phone"
               type="tel"
               required
               value={input.phone}
@@ -406,6 +420,8 @@ function CreateAccount() {
           </label>
 
           <PasswordInput
+            id="faculty-password"
+            name="password"
             label="Password"
             value={input.password}
             onChange={value => update('password', value)}
@@ -414,6 +430,8 @@ function CreateAccount() {
           <FieldError message={errors.password} />
 
           <PasswordInput
+            id="faculty-password-confirmation"
+            name="passwordConfirmation"
             label="Confirm password"
             value={input.confirmPassword}
             onChange={value =>
