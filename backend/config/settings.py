@@ -217,6 +217,12 @@ if not DEBUG and CORS_ALLOW_ALL_ORIGINS:
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+# The dashboard and API are hosted on different sites in production.  Lax
+# cookies are not sent with the cross-site POST requests used by the dashboard,
+# which causes Django's CSRF middleware to reject registration and login before
+# either view or permission class runs.
+SESSION_COOKIE_SAMESITE = 'None' if not DEBUG else 'Lax'
+CSRF_COOKIE_SAMESITE = 'None' if not DEBUG else 'Lax'
 SECURE_SSL_REDIRECT = not DEBUG
 SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '31536000')) if not DEBUG else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG

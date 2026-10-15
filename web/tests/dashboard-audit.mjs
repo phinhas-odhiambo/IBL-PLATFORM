@@ -39,6 +39,8 @@ assert.match(api, /content-type/);
 assert.match(api, /non-JSON response/);
 assert.match(api, /JSON\.parse/);
 assert.match(api, /validationMessages/);
+assert.match(api, /csrfToken/);
+assert.match(api, /SameSite|security token|csrf/i);
 assert.match(app, /faculty-full-name/);
 assert.match(app, /passwordConfirmation/);
 for (const message of ['Unable to reach the IBL Platform API', 'Your Django API session has expired', 'You do not have permission', 'This dashboard capability is not currently exposed', 'The server encountered an error']) assert.match(api, new RegExp(message));

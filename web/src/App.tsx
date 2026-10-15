@@ -317,10 +317,7 @@ function CreateAccount() {
         value.status === 409
       ) {
         setError('An account with this email already exists.');
-      } else if (
-        value instanceof ApiError &&
-        value.fields
-      ) {
+      } else if (value instanceof ApiError) {
         setError(describeApiError(value));
       } else if (value instanceof Error) {
         setError(value.message);

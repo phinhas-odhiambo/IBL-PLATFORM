@@ -431,6 +431,44 @@ class FacultyAuthApiTests(TestCase):
         self.assertEqual(client.post('/api/v1/faculty/session/', login_data, format='json').status_code, 403)
         self.assertEqual(client.post('/api/v1/faculty/session/', login_data, format='json', HTTP_X_CSRFTOKEN=token).status_code, 200)
 
+    def test_production_cross_site_session_and_csrf_cookies_are_usable(self):
+        with self.settings(
+            DEBUG=False,
+            SESSION_COOKIE_SECURE=True,
+            CSRF_COOKIE_SECURE=True,
+            SESSION_COOKIE_SAMESITE='None',
+            CSRF_COOKIE_SAMESITE='None',
+            CSRF_TRUSTED_ORIGINS=['https://ibl-platform-dashboard.vercel.app'],
+        ):
+            self.assertEqual(self.create_account().status_code, 201)
+            client = APIClient(enforce_csrf_checks=True)
+            csrf_response = client.get(
+                '/api/v1/faculty/session/',
+                HTTP_ORIGIN='https://ibl-platform-dashboard.vercel.app',
+            )
+            token = csrf_response.cookies['csrftoken'].value
+            self.assertEqual(csrf_response.cookies['csrftoken']['samesite'], 'None')
+            registration = client.post(
+                '/api/v1/faculty/accounts/',
+                {
+                    **self.payload,
+                    'email': 'cross-site-registration@example.com',
+                },
+                format='json',
+                HTTP_ORIGIN='https://ibl-platform-dashboard.vercel.app',
+                HTTP_X_CSRFTOKEN=token,
+            )
+            self.assertEqual(registration.status_code, 201)
+            login = client.post(
+                '/api/v1/faculty/session/',
+                {'email': self.payload['email'], 'password': self.payload['password']},
+                format='json',
+                HTTP_ORIGIN='https://ibl-platform-dashboard.vercel.app',
+                HTTP_X_CSRFTOKEN=token,
+            )
+            self.assertEqual(login.status_code, 200)
+            self.assertEqual(login.cookies['sessionid']['samesite'], 'None')
+
 
 class ApplicationApiTests(TestCase):
     def setUp(self):

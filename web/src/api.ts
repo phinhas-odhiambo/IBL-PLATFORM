@@ -2,6 +2,7 @@ import type { Application, Assessment, Attendance, Document, Faculty360, Logbook
 
 export const apiBaseUrl = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 export class ApiError extends Error { constructor(public status: number, message: string, public fields?: Record<string, unknown>) { super(message); } }
+let csrfToken = '';
 function validationMessages(fields: Record<string, unknown>) {
   return Object.entries(fields).flatMap(([field, value]) => {
     const values = Array.isArray(value) ? value : [value];
@@ -17,7 +18,7 @@ export function describeApiError(error: unknown): string {
       if (messages.length) return messages.join(' ');
     }
     if (error.status === 401) return 'Your Django API session has expired. Please sign in to the faculty API session again.';
-    if (error.status === 403) return /authentication credentials/i.test(error.message) ? 'A valid Django faculty API session is required to load this data.' : 'You do not have permission to access this data.';
+    if (error.status === 403) return /csrf|non-JSON response/i.test(error.message) ? 'The security token expired or was not accepted. Refresh the page and try again.' : /authentication credentials/i.test(error.message) ? 'A valid Django faculty API session is required to load this data.' : 'You do not have permission to access this data.';
     if (error.status === 404 || error.status === 405) return 'This dashboard capability is not currently exposed by the backend.';
     if (error.status >= 500) return 'The server encountered an error while loading this data.';
     return error.message || `Request failed (${error.status}).`;
@@ -25,12 +26,12 @@ export function describeApiError(error: unknown): string {
   if (error instanceof TypeError) return 'Unable to reach the IBL Platform API.';
   return 'Unable to load data from the IBL Platform API.';
 }
-function csrf() { return document.cookie.split('; ').find(value => value.startsWith('csrftoken='))?.split('=')[1] || ''; }
+function cookieCsrf() { return document.cookie.split('; ').find(value => value.startsWith('csrftoken='))?.split('=')[1] || ''; }
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!apiBaseUrl) throw new ApiError(0, 'The dashboard API URL is not configured.');
   const method = options.method || 'GET';
   const headers = new Headers(options.headers); headers.set('Accept', 'application/json');
-  if (method !== 'GET') { headers.set('Content-Type', 'application/json'); const token = csrf(); if (token) headers.set('X-CSRFToken', decodeURIComponent(token)); }
+  if (method !== 'GET') { headers.set('Content-Type', 'application/json'); const token = csrfToken || cookieCsrf(); if (token) headers.set('X-CSRFToken', decodeURIComponent(token)); }
   let response: Response;
   try {
     response = await fetch(`${apiBaseUrl}${path}`, { ...options, headers, credentials: 'include' });
@@ -58,7 +59,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 export const api = {
-  csrf: () => request<{ csrfToken: string; authenticated: boolean; user: { id: string; email: string; fullName?: string; phone?: string; role?: string } | null }>('/faculty/session/'),
+  csrf: async () => { const result = await request<{ csrfToken: string; authenticated: boolean; user: { id: string; email: string; fullName?: string; phone?: string; role?: string } | null }>('/faculty/session/'); csrfToken = result.csrfToken || csrfToken; return result; },
   login: (email: string, password: string) => request<{ authenticated: boolean; user: { id: string; email: string; fullName?: string; phone?: string; role?: string } }>('/faculty/session/', { method: 'POST', body: JSON.stringify({ email, password }) }),
   createFacultyAccount: (payload: { fullName: string; email: string; phone: string; password: string; passwordConfirmation: string }) => request<{ id: string; fullName: string; email: string; phone: string; role: string }>('/faculty/accounts/', { method: 'POST', body: JSON.stringify(payload) }),
   logout: () => request<void>('/faculty/session/', { method: 'DELETE' }),
